@@ -22,13 +22,12 @@ const methodNotAllowed = () =>
     },
   );
 
-export async function onRequest({ request, env }) {
+export async function onRequest({ request }) {
   if (request.method !== "GET") {
     return methodNotAllowed();
   }
 
   return json({
     ok: true,
-    hasOpenAiKey: Boolean(env?.OPENAI_API_KEY),
   });
 }

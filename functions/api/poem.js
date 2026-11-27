@@ -1,6 +1,8 @@
+import { verifyRequestGuard } from "../_lib/guard.js";
+
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const DEFAULT_MODEL = "gpt-4o-mini";
-const IMAGE_DETAIL = "high";
+const IMAGE_DETAIL = "low";
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const JAPANESE_LINE_MAX = 8;
 const JAPANESE_LINE_SOFT_MAX = 7;
@@ -464,9 +466,10 @@ const requestOpenAIPoem = async ({ apiKey, model, file }) => {
   return validatePoem(parsedPoem);
 };
 
-export async function onRequest({ request, env }) {
-  if (request.method !== "POST") {
-    return methodNotAllowed();
+export async function onRequestPost({ request, env }) {
+  const guardResponse = await verifyRequestGuard(request, env);
+  if (guardResponse) {
+    return guardResponse;
   }
 
   try {
@@ -529,4 +532,12 @@ export async function onRequest({ request, env }) {
     });
     return errorResponse(error);
   }
+}
+
+export async function onRequest(context) {
+  if (context.request.method === "POST") {
+    return onRequestPost(context);
+  }
+
+  return methodNotAllowed();
 }
