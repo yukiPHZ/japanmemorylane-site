@@ -20,7 +20,7 @@ The static frontend lives in public/. Cloudflare Pages Functions handles POST /a
 ## Request and response
 
 POST /api/poem receives multipart/form-data with image (sent as moment.jpg).
-The server accepts JPEG, PNG, WebP up to 8MB. The current browser sends optimized JPEG.
+The poem endpoint accepts JPEG, PNG, and WebP with an 8 MiB per-image limit. The shared guard rejects requests whose declared `Content-Length` exceeds 6 MiB, including multipart overhead, so the full upload must fit within that lower limit when the header is present. The current browser sends optimized JPEG.
 
 Response fields:
 - japanese_poem: exactly three nonempty lines, separated by two newline characters.

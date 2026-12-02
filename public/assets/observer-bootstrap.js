@@ -8,7 +8,17 @@
 
   if (!runtime || !observer || !profile) return;
   if (profile.transport_policy !== "no_send") {
-    window.MarketObserverConsent?.mount({ locale: "ja", privacyUrl: "/about/" });
+    const isAbout = document.body.classList.contains("about-page");
+    const isColophon = document.body.classList.contains("colophon-page");
+    const locale = isAbout && document.documentElement.lang === "en" ? "en" : "ja";
+    const containerSelector = isAbout ? ".about-intro" : isColophon ? ".colophon" : ".site-foot";
+    window.MarketObserverConsent?.mount({
+      locale,
+      privacyUrl: locale === "en" ? "/colophon/#analytics-en" : "/colophon/#analytics-ja",
+      presentation: "quiet",
+      containerSelector,
+      settingsContainerSelector: isAbout || isColophon ? containerSelector : ".site-about-nav",
+    });
   }
   observer.init({
     projectId,

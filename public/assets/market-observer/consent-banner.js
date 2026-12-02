@@ -14,9 +14,7 @@
     ja: {
       heading: "利用状況の解析について",
       body: [
-        "このサイトでは、改善のために利用状況の解析を行います。",
-        "解析は、あなたが許可した場合のみ有効になります。",
-        "設定はいつでも変更できます。",
+        "許可した場合のみ、サイト改善のために利用状況を解析します。設定はいつでも変更できます。",
       ],
       allow: "許可する",
       deny: "許可しない",
@@ -32,9 +30,7 @@
     en: {
       heading: "About usage analytics",
       body: [
-        "This site uses usage analytics to improve the site.",
-        "Analytics are enabled only if you allow them.",
-        "You can change your settings at any time.",
+        "If you allow it, we use analytics to improve the site. You can change your settings at any time.",
       ],
       allow: "Allow",
       deny: "Do not allow",
@@ -207,6 +203,7 @@
 
     const banner = document.createElement("section");
     banner.id = BANNER_ID;
+    banner.lang = locale;
     banner.className = "market-observer-consent-banner";
     if (options && options.presentation === "quiet") banner.className += " market-observer-consent-quiet";
     banner.setAttribute("role", "region");
@@ -239,12 +236,20 @@
     actions.className = "market-observer-consent-actions";
     const allow = button(document, text.allow, "allow");
     const deny = button(document, text.deny, "deny");
-    const details = button(document, text.learnMore, "details");
+    const details = options?.privacyUrl && !options.detailsSelector
+      ? document.createElement("a")
+      : button(document, text.learnMore, "details");
+    if (details.tagName === "A") {
+      applyButtonRole(details, "details");
+      details.href = options.privacyUrl;
+      details.textContent = text.learnMore;
+    } else {
+      details.addEventListener("click", () => openDetails(options || {}));
+    }
     if (consent.gpc || consent.state === "unavailable") allow.disabled = true;
     if (consent.state === "unavailable") deny.disabled = true;
     allow.addEventListener("click", () => choose("granted", options || {}));
     deny.addEventListener("click", () => choose("denied", options || {}));
-    details.addEventListener("click", () => openDetails(options || {}));
     actions.appendChild(allow);
     actions.appendChild(deny);
     actions.appendChild(details);
@@ -343,15 +348,19 @@
     const text = messagesFor(options);
     const container = document.querySelector((options && options.settingsContainerSelector) || "footer") || document.querySelector("footer");
     if (!container) return;
-    const action = document.createElement("a");
-    action.setAttribute("href", "#" + BANNER_ID);
+    const action = document.createElement("button");
+    action.type = "button";
+    action.lang = locale;
     action.setAttribute("aria-controls", BANNER_ID);
     action.setAttribute("aria-expanded", "false");
     action.className = CHANGE_BUTTON_CLASS;
     action.textContent = text.changeSettings;
-    action.addEventListener("click", (event) => {
-      event.preventDefault();
-      showBanner(Object.assign({}, options, { reload: true }), true);
+    action.addEventListener("click", () => {
+      if (document.getElementById(BANNER_ID)) {
+        removeBanner(document);
+      } else {
+        showBanner(options, true);
+      }
     });
     container.appendChild(action);
   }

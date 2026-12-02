@@ -279,6 +279,53 @@ body.colophon-page {
   color: rgba(31, 31, 31, 0.56);
 }
 
+.site-about-nav .market-observer-consent-change {
+  padding: 10px 4px;
+  color: rgba(31, 31, 31, 0.68);
+}
+
+:is(.about-intro, .colophon) .market-observer-consent-change {
+  display: block;
+  min-height: 44px;
+  margin-top: 16px;
+  color: rgba(31, 31, 31, 0.68);
+  font-size: 12px;
+}
+
+:is(.site-foot, .about-intro, .colophon) .market-observer-consent-banner.market-observer-consent-quiet {
+  --mo-consent-background: var(--paper);
+  --mo-consent-foreground: var(--ink);
+  --mo-consent-border: rgba(31, 31, 31, 0.4);
+  margin: 4px 0 10px;
+  padding: 10px 12px;
+  max-width: 26rem;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.market-observer-consent-banner.market-observer-consent-quiet h2 {
+  margin-bottom: 4px;
+}
+
+.market-observer-consent-quiet .market-observer-consent-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.market-observer-consent-quiet .market-observer-consent-button[data-action] {
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+@media (max-height: 780px) {
+  .tanzaku.is-first:has(.market-observer-consent-quiet) .memory { padding-top: 28px; }
+  .tanzaku.is-first:has(.market-observer-consent-quiet) .memory-photo { width: min(100%, 170px); }
+  .tanzaku.is-first:has(.market-observer-consent-quiet) .en-poem { padding-top: 18px; }
+  .site-foot:has(.market-observer-consent-quiet) { padding-top: 12px; }
+}
+
 .upload-link {
   display: block;
   width: fit-content;
@@ -1183,6 +1230,8 @@ body.is-returning-journey .return-journey-action { animation: none; }
 .photo-handling { margin-top: 64px; }
 .photo-handling h2 { font: inherit; font-size: 17px; line-height: 1.8; font-weight: 400; }
 .photo-handling h2 small { display: block; font-size: 12px; }
+.colophon-analytics { margin-top: 48px; }
+.colophon-analytics h2 { margin: 0 0 8px; font: inherit; font-weight: 500; }
 @media (max-height: 500px) {
   .journey-gate { padding: 16px 24px 100px; }
   .journey-gate-controls { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }

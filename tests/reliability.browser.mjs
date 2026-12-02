@@ -11,6 +11,11 @@ const browser = await chromium.launch({ headless: true });
 const failures = [];
 const fixtures = ["quiet-window-rain.jpg", "distant-train.jpg", "small-shrine.jpg", "night-alley.jpg", "vending-machine-light.jpg", "quiet-window-rain.jpg", "small-shrine.jpg"].map((name) => `${root}public/assets/${name}`);
 const context = await browser.newContext({ viewport: { width: 390, height: 700 }, acceptDownloads: true });
+const escapedPoemRequests = [];
+await context.route("**/api/poem", (route) => {
+  escapedPoemRequests.push(route.request().url());
+  return route.abort();
+});
 const page = await context.newPage();
 page.on("pageerror", (e) => failures.push(e.message));
 await page.addInitScript(() => {
@@ -51,6 +56,17 @@ const reset = async (mode) => {
   await page.evaluate((mode) => { resetJourneyToStart(); window.__calls = []; window.__mode = mode; }, mode);
   await tick(1200);
 };
+const saveCanvas = async (name) => {
+  const download = page.waitForEvent("download");
+  await page.locator(".take-one-action").click();
+  const path = `${output}/${name}.png`;
+  await (await download).saveAs(path);
+  await page.waitForFunction(() => journeyState.takeOneCompleted);
+  const png = await readFile(path);
+  assert.deepEqual(png.subarray(0, 8), Buffer.from("89504e470d0a1a0a", "hex"));
+  assert.equal(png.readUInt32BE(16), 1080);
+  assert.equal(png.readUInt32BE(20), 1920);
+};
 const traceTransition = () => page.evaluate(() => {
   window.__transitionFrames = [];
   const sample = () => {
@@ -78,7 +94,106 @@ const assertDirectTransition = async () => {
   assert.equal(await page.evaluate(() => getComputedStyle(lane).scrollSnapType), "y mandatory");
   return frames;
 };
+
+async function assertConsentLayout(page, banner, label) {
+  const panel = await banner.boundingBox();
+  assert.ok(panel, `${label}: consent panel is visible`);
+  const { width, height } = page.viewportSize();
+  assert.ok(panel.x >= 0 && panel.x + panel.width <= width && panel.y >= 0 && panel.y + panel.height <= height,
+    `${label}: the full consent panel fits within the viewport`);
+  for (const locator of await page.locator("#journeyEntry, .site-about-nav a").all()) {
+    const box = await locator.boundingBox();
+    assert.ok(box, `${label}: CTA and links are visible`);
+    assert.ok(panel.x + panel.width <= box.x || box.x + box.width <= panel.x ||
+      panel.y + panel.height <= box.y || box.y + box.height <= panel.y, `${label}: consent overlaps a control`);
+    assert.ok(box.y >= 0 && box.y + box.height <= height, `${label}: control is outside the viewport`);
+    assert.equal(await locator.evaluate((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    }), true, `${label}: the center of the control is reachable`);
+  }
+}
+
+async function verifyConsent() {
+  // Use the actual production consent rules with local assets and a stub tag.
+  const origin = "https://japanmemorylane.com";
+  for (const [width, height] of [[390, 844], [1280, 720]]) {
+    const consentContext = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
+    const analyticsRequests = [];
+    await consentContext.route("**/*", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.hostname === "www.googletagmanager.com") {
+        analyticsRequests.push(url.pathname);
+        return route.fulfill({ contentType: "application/javascript", body: "" });
+      }
+      if (url.origin !== origin || url.pathname.startsWith("/api/")) return route.abort();
+      const response = await route.fetch({ url: new URL(url.pathname, baseURL).href });
+      return route.fulfill({ response });
+    });
+    try {
+      const consentPage = await consentContext.newPage();
+      const banner = consentPage.locator("#market-observer-consent-banner");
+      const settings = consentPage.getByRole("button", { name: "解析設定" });
+      const assertAnalyticsBlocked = async (reason) => {
+        const status = await consentPage.evaluate(() => MarketObserver.getStatus());
+        assert.ok(status.blockedReasons.includes(reason));
+        assert.equal(status.gtagCallCount, 0);
+        assert.equal(status.sentEventCount, 0);
+      };
+
+      await consentPage.goto(origin);
+      await assertAnalyticsBlocked("consent_unknown");
+      await assertConsentLayout(consentPage, banner, `${width}×${height} initial`);
+      await consentPage.locator("#journeyEntry").focus();
+      await consentPage.keyboard.press("Tab");
+      assert.equal(await consentPage.evaluate(() => document.activeElement.getAttribute("href")), "/about/");
+      await Promise.all([
+        consentPage.waitForEvent("load"),
+        banner.getByRole("button", { name: "許可しない" }).click(),
+      ]);
+      assert.equal(await banner.count(), 0);
+      await assertAnalyticsBlocked("consent_denied");
+      await settings.press("Enter");
+      assert.equal(await settings.getAttribute("aria-expanded"), "true");
+      assert.equal(await consentPage.evaluate(() => document.activeElement.dataset.action), "allow");
+      await assertConsentLayout(consentPage, banner, `${width}×${height} reopened`);
+      await consentPage.keyboard.press("Escape");
+      assert.equal(await banner.count(), 0);
+      assert.equal(await settings.getAttribute("aria-expanded"), "false");
+      assert.equal(await settings.evaluate((element) => element === document.activeElement), true);
+      assert.deepEqual(analyticsRequests, []);
+
+      await consentPage.evaluate(() => localStorage.removeItem(MarketObserverConsent.storageKey));
+      await consentPage.goto(`${origin}/en/about/`);
+      assert.equal(await banner.getAttribute("lang"), "en");
+      assert.equal(await banner.getByRole("heading").textContent(), "About usage analytics");
+      assert.equal(await banner.getByRole("button", { name: "Do not allow" }).count(), 1);
+      assert.equal(await banner.getByRole("link", { name: "Learn more" }).getAttribute("href"), "/colophon/#analytics-en");
+      await banner.getByRole("link", { name: "Learn more" }).click();
+      await consentPage.waitForURL(`${origin}/colophon/#analytics-en`);
+      assert.equal(await consentPage.locator("#analytics-en").evaluate((heading) => heading.closest("[lang]").lang), "en");
+      assert.deepEqual(analyticsRequests, []);
+
+      await consentPage.goto(`${origin}/en/about/`);
+      await Promise.all([consentPage.waitForEvent("load"), banner.getByRole("button", { name: "Allow", exact: true }).click()]);
+      assert.deepEqual(analyticsRequests, ["/gtag/js"]);
+      assert.equal(await consentPage.evaluate(() => MarketObserver.getStatus().sentEventCount), 1);
+
+      await consentPage.addInitScript(() => Object.defineProperty(navigator, "globalPrivacyControl", { value: true }));
+      await consentPage.reload();
+      assert.equal(await banner.count(), 0);
+      await assertAnalyticsBlocked("global_privacy_control");
+      await consentPage.getByRole("button", { name: "Analytics settings" }).click();
+      assert.equal(await banner.getByRole("button", { name: "Allow", exact: true }).isDisabled(), true);
+      assert.deepEqual(analyticsRequests, ["/gtag/js"]);
+    } finally {
+      await consentContext.close();
+    }
+    console.log(`PASS: unobstructed initial and reopened consent, keyboard focus, English, opt-in and GPC; ${width}×${height}`);
+  }
+}
 try {
+  await verifyConsent();
   await page.goto(baseURL);
   await page.clock.install();
   await tick(800);
@@ -163,10 +278,7 @@ try {
   assert.equal(await page.locator(".take-one-action").count(), 1);
   // Desktop download succeeds and the 15-second return delay is unchanged.
   await page.setViewportSize({ width: 1280, height: 900 });
-  const download = page.waitForEvent("download");
-  await page.locator(".take-one-action").click();
-  await (await download).saveAs(`${output}/take-one.png`);
-  await page.waitForFunction(() => journeyState.takeOneCompleted);
+  await saveCanvas("take-one");
   await tick(14000);
   assert.equal(await page.locator(".return-journey-action").count(), 0);
   await tick(1100);
@@ -181,6 +293,16 @@ try {
   await assertDirectTransition();
   assert.equal((await state()).ready, false);
   assert.equal(await page.evaluate(() => window.__urls.size), 0);
+
+  // A second journey with all seven generated poems can export too.
+  await reset("success");
+  await select(fixtures);
+  await tick(12000);
+  assert.equal((await state()).ready, true);
+  assert.deepEqual((await state()).sources, Array(7).fill("api"));
+  await page.evaluate(() => { lane.scrollTo({ top: lane.scrollHeight, behavior: "instant" }); updateAfterSettle(); });
+  await tick(5000);
+  await saveCanvas("take-one-success");
 
   // Both atomic scene changes at desktop/mobile widths, with either motion preference.
   for (const width of [1280, 390]) {
@@ -285,6 +407,7 @@ try {
   assert.equal(shareResults.desktop, false);
   assert.deepEqual(shareResults.results, [false, false, true]);
   await mobile.close();
+  assert.deepEqual(escapedPoemRequests, []);
   assert.deepEqual(failures, []);
   console.log("PASS: bridge, invalid decode, cancel, seven staged requests, optimized reuse, partial/offline/timeout/retry, immutable order, export/return, viewports, reduced motion, pages.");
 } finally {
